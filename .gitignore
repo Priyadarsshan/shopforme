@@ -1,0 +1,65 @@
+# ==== Dependencies ====
+node_modules
+.pnpm-store
+
+# ==== Environment variables (never commit real secrets) ====
+.env
+.env.local
+.env.*.local
+!.env.example
+!apps/*/.env.example
+
+# ==== Next.js (apps/web) ====
+apps/web/.next
+apps/web/out
+apps/web/build
+.next
+next-env.d.ts
+
+# ==== Node / Express (apps/api) ====
+apps/api/dist
+apps/api/build
+apps/api/logs
+logs
+
+# ==== Uploaded media (keep folder structure, ignore actual files) ====
+apps/api/uploads/**
+!apps/api/uploads/**/
+!apps/api/uploads/**/.gitkeep
+
+# ==== Prisma ====
+# Generated client is rebuilt via `prisma generate`, never commit it
+apps/api/node_modules/.prisma
+# Local SQLite dev DB, if ever used instead of the Docker Postgres setup
+*.db
+*.db-journal
+
+# ==== Logs ====
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ==== Testing / coverage ====
+coverage
+.nyc_output
+
+# ==== Build artifacts ====
+dist
+build
+*.tsbuildinfo
+
+# ==== OS / Editor files ====
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# ==== Misc ====
+*.tgz
+.turbo
+.vercel
+
+testing.txt

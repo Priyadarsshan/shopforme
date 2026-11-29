@@ -1,0 +1,473 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ================= ENUMS =================
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  COD
+  STRIPE
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum PageStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// ================= USERS =================
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  password      String
+  phone         String?
+  role          Role     @default(USER)
+  avatarUrl     String?
+  isVerified    Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  passwordResetToken   String?   @unique
+  passwordResetExpires DateTime?
+
+  refreshTokens RefreshToken[]
+  addresses     Address[]
+  cart          Cart?
+  orders        Order[]
+  reviews       Review[]
+  wishlist      WishlistItem[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Address {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName   String
+  phone      String
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  postalCode String?
+  country    String
+  isDefault  Boolean  @default(false)
+  orders     Order[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ================= CATALOG =================
+
+model Category {
+  id              String    @id @default(uuid())
+  name            String
+  slug            String    @unique
+  description     String?
+  imageUrl        String?
+  imageAlt        String?
+  isFeatured      Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  sortOrder       Int       @default(0)
+
+  parentId        String?
+  parent          Category? @relation("CategoryToSub", fields: [parentId], references: [id])
+  children        Category[] @relation("CategoryToSub")
+
+  products        Product[]
+
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  excludeFromSitemap Boolean @default(false)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([slug])
+  @@index([parentId])
+}
+
+model Brand {
+  id        String    @id @default(uuid())
+  name      String
+  slug      String    @unique
+  logoUrl   String?
+  logoAlt   String?
+  isActive  Boolean   @default(true)
+  sortOrder Int       @default(0)
+  products  Product[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id              String   @id @default(uuid())
+  name            String
+  slug            String   @unique
+  sku             String   @unique
+  shortDescription String?
+  description     String?  // rich text/HTML
+
+  price           Decimal  @db.Decimal(10, 2)
+  compareAtPrice  Decimal? @db.Decimal(10, 2) // for showing sale/strikethrough
+  costPrice       Decimal? @db.Decimal(10, 2)
+
+  stock           Int      @default(0)
+  lowStockAlert   Int      @default(5)
+
+  isFeatured      Boolean  @default(false)
+  isOnSale        Boolean  @default(false)
+  isActive        Boolean  @default(true)
+
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id])
+  brandId         String?
+  brand           Brand?    @relation(fields: [brandId], references: [id])
+
+  images          ProductImage[]
+  variants        ProductVariant[]
+  reviews         Review[]
+  cartItems       CartItem[]
+  orderItems      OrderItem[]
+  wishlistItems   WishlistItem[]
+
+  avgRating       Float    @default(0)
+  reviewCount     Int      @default(0)
+
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  excludeFromSitemap Boolean @default(false)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([slug])
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([isFeatured])
+  @@index([isOnSale])
+}
+
+model ProductImage {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  altText   String?
+  sortOrder Int      @default(0)
+  isPrimary Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+}
+
+model ProductVariant {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String   // e.g. "Size", "Color"
+  value     String   // e.g. "XL", "Red"
+  priceDiff Decimal  @default(0) @db.Decimal(10, 2)
+  stock     Int      @default(0)
+  sku       String?  @unique
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+}
+
+// ================= CART (guest + user, Redis-backed for guest, DB for persisted) =================
+
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String?    @unique
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id         String   @id @default(uuid())
+  cartId     String
+  cart       Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId  String?
+  variant    ProductVariant? @relation(fields: [variantId], references: [id])
+  quantity   Int      @default(1)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([cartId, productId, variantId])
+}
+
+model WishlistItem {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+}
+
+// ================= ORDERS =================
+
+model Order {
+  id              String        @id @default(uuid())
+  orderNumber     String        @unique
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  addressId       String?
+  address         Address?      @relation(fields: [addressId], references: [id])
+
+  items           OrderItem[]
+
+  subtotal        Decimal       @db.Decimal(10, 2)
+  discountAmount  Decimal       @default(0) @db.Decimal(10, 2)
+  shippingFee     Decimal       @default(0) @db.Decimal(10, 2)
+  total           Decimal       @db.Decimal(10, 2)
+
+  couponId        String?
+  coupon          Coupon?       @relation(fields: [couponId], references: [id])
+
+  status          OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentMethod   PaymentMethod @default(COD)
+  stripePaymentId String?
+
+  trackingHistory OrderTracking[]
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([orderNumber])
+}
+
+model OrderItem {
+  id         String   @id @default(uuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  variantId  String?
+  variant    ProductVariant? @relation(fields: [variantId], references: [id])
+  name       String   // snapshot at purchase time
+  price      Decimal  @db.Decimal(10, 2)
+  quantity   Int
+}
+
+model OrderTracking {
+  id        String      @id @default(uuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+}
+
+model Coupon {
+  id            String       @id @default(uuid())
+  code          String       @unique
+  discountType  DiscountType
+  discountValue Decimal      @db.Decimal(10, 2)
+  minOrderValue Decimal?     @db.Decimal(10, 2)
+  usageLimit    Int?
+  usedCount     Int          @default(0)
+  expiresAt     DateTime?
+  isActive      Boolean      @default(true)
+  orders        Order[]
+
+  createdAt     DateTime     @default(now())
+}
+
+// ================= REVIEWS =================
+
+model Review {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating    Int      // 1-5
+  title     String?
+  comment   String?
+  isApproved Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, userId])
+  @@index([productId])
+}
+
+// ================= CMS / PAGES (Home, About, Blog, Contact) =================
+
+model HomeSection {
+  id          String   @id @default(uuid())
+  type        String   // "BANNER", "CATEGORIES", "FEATURED_PRODUCTS", "SALE_PRODUCTS", "CATEGORY_BLOCK", "BRANDS_SLIDER", "REVIEWS", "BLOGS"
+  title       String?
+  subtitle    String?
+  referenceId String?  // e.g. categoryId if type is CATEGORY_BLOCK
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  config      Json?    // flexible extra settings admin can control
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Banner {
+  id        String   @id @default(uuid())
+  title     String?
+  subtitle  String?
+  imageUrl  String
+  imageAlt  String?
+  linkUrl   String?
+  buttonText String?
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Page {
+  id              String     @id @default(uuid())
+  slug            String     @unique // "about", "contact"
+  title           String
+  content         String?    // rich text HTML, admin editable
+  status          PageStatus @default(PUBLISHED)
+
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  ogImage         String?
+  excludeFromSitemap Boolean @default(false)
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+model Blog {
+  id              String   @id @default(uuid())
+  title           String
+  slug            String   @unique
+  excerpt         String?
+  content         String?  // rich text HTML
+  coverImageUrl   String?
+  coverImageAlt   String?
+  authorName      String?
+  isPublished     Boolean  @default(false)
+
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  excludeFromSitemap Boolean @default(false)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([slug])
+}
+
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model SitemapEntry {
+  id         String   @id @default(uuid())
+  url        String   @unique // relative path, e.g. "/custom-landing-page"
+  priority   String   @default("0.5")
+  changefreq String   @default("weekly")
+  label      String?  // admin-facing note, e.g. "Spring Campaign Landing Page"
+  isActive   Boolean  @default(true)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model SiteSetting {
+  id              String  @id @default("singleton")
+  siteName        String  @default("My Store")
+  siteLogoUrl     String?
+  favicon         String?
+  contactEmail    String?
+  contactPhone    String?
+  address         String?
+  facebookUrl     String?
+  instagramUrl    String?
+  twitterUrl      String?
+  defaultMetaTitle String?
+  defaultMetaDescription String?
+
+  // AUTO = generated from products/categories/blogs/pages (default)
+  // CUSTOM = serves customSitemapXml as-is, admin-provided
+  // DISABLED = serves an empty sitemap
+  sitemapMode     String  @default("AUTO")
+  customSitemapXml String? @db.Text
+
+  updatedAt       DateTime @updatedAt
+}
